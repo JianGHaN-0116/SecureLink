@@ -1,0 +1,56 @@
+# Dependencies
+node_modules/
+
+# Build output
+dist/
+dist-ssr/
+web/dist/
+
+# Go build
+server/server
+*.exe
+*.test
+*.out
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
+logs/
+
+# Environment
+.env
+.env.local
+.env.*.local
+*.local
+
+# Config with secrets
+server/config.yaml
+!server/config.example.yaml
+
+# SSL certificates (secrets)
+*.crt
+*.key
+
+# Uploads / storage
+uploads/
+storage/
+
+# Docker volumes
+data/
+
+# Tooling artifacts
+.understand-anything/
+graphify-out/
+
+# Binary documents
+docs/*.doc

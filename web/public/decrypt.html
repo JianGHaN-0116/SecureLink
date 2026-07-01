@@ -1,0 +1,355 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SecureLink 消息解密工具</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background: #f0f2f5; padding: 20px; }
+  .container { max-width: 800px; margin: 0 auto; }
+  h1 { font-size: 20px; color: #1a73e8; margin-bottom: 8px; }
+  .subtitle { color: #666; font-size: 13px; margin-bottom: 20px; }
+  .card { background: #fff; border-radius: 12px; padding: 20px; margin-bottom: 16px; box-shadow: 0 1px 3px rgba(0,0,0,0.08); }
+  .card-title { font-weight: 600; margin-bottom: 12px; color: #333; font-size: 14px; display: flex; align-items: center; gap: 8px; }
+  label { display: block; font-size: 12px; color: #666; margin-bottom: 4px; font-weight: 500; }
+  textarea, input { width: 100%; padding: 10px 12px; border: 1px solid #d0d5dd; border-radius: 8px; font-size: 13px; font-family: 'SF Mono', 'Fira Code', monospace; resize: vertical; }
+  textarea:focus, input:focus { outline: none; border-color: #1a73e8; box-shadow: 0 0 0 3px rgba(26,115,232,0.1); }
+  textarea { min-height: 80px; }
+  .row { display: flex; gap: 12px; }
+  .row > * { flex: 1; }
+  button { padding: 10px 24px; border: none; border-radius: 8px; font-size: 14px; font-weight: 600; cursor: pointer; transition: all .2s; }
+  .btn-primary { background: #1a73e8; color: #fff; }
+  .btn-primary:hover { background: #1557b0; }
+  .btn-secondary { background: #e8eaed; color: #333; }
+  .btn-secondary:hover { background: #d0d5dd; }
+  .btn-danger { background: #fff; color: #dc2626; border: 1px solid #fca5a5; font-size: 11px; padding: 4px 10px; }
+  .buttons { display: flex; gap: 8px; margin-top: 16px; }
+  .result { margin-top: 12px; }
+  .msg { padding: 12px; border-radius: 8px; margin-bottom: 8px; font-size: 13px; line-height: 1.6; }
+  .msg-mine { background: #e8f0fe; }
+  .msg-peer { background: #f1f3f4; }
+  .msg-meta { font-size: 11px; color: #999; margin-bottom: 4px; }
+  .error { background: #fef2f2; color: #dc2626; padding: 12px; border-radius: 8px; font-size: 13px; }
+  .success { background: #f0fdf4; color: #16a34a; padding: 8px 12px; border-radius: 8px; font-size: 13px; margin-bottom: 8px; }
+  .badge { display: inline-block; padding: 2px 8px; border-radius: 10px; font-size: 10px; font-weight: 600; }
+  .badge-sig { background: #dcfce7; color: #16a34a; }
+  .badge-nosig { background: #fef3c7; color: #92400e; }
+  hr { border: none; border-top: 1px solid #e8e8e8; margin: 16px 0; }
+  .hint { font-size: 11px; color: #999; margin-top: 6px; }
+  .quick-fill { font-size: 11px; }
+  .tab-bar { display: flex; gap: 0; margin-bottom: 0; }
+  .tab { padding: 8px 16px; border: 1px solid #d0d5dd; background: #f8f9fa; cursor: pointer; font-size: 13px; font-weight: 500; }
+  .tab:first-child { border-radius: 8px 0 0 0; }
+  .tab:last-child { border-radius: 0 8px 0 0; }
+  .tab.active { background: #fff; border-bottom-color: #fff; color: #1a73e8; }
+</style>
+</head>
+<body>
+<div class="container">
+  <h1>🔐 SecureLink 消息解密工具</h1>
+  <p class="subtitle">支持：粘贴密钥手动解密 · 同源 localStorage 一键读取</p>
+
+  <!-- 模式切换 -->
+  <div class="tab-bar">
+    <div class="tab active" onclick="switchTab('manual')">📋 手动粘贴</div>
+    <div class="tab" onclick="switchTab('auto')">⚡ 自动读取 localStorage</div>
+  </div>
+
+  <div id="tab-manual" class="card" style="border-radius: 0 0 12px 12px;">
+    <div class="card-title">🔑 密钥材料</div>
+    <div class="row">
+      <div>
+        <label>你的 ECDH 私钥 (enc_private_key JWK)</label>
+        <textarea id="myPrivateKey" placeholder='{"kty":"EC","crv":"P-256","x":"...","y":"...","d":"..."}'></textarea>
+      </div>
+    </div>
+    <div class="row" style="margin-top:12px;">
+      <div>
+        <label>对方 ECDH 公钥 (public_key JWK)</label>
+        <textarea id="peerPublicKey" placeholder='{"kty":"EC","crv":"P-256","x":"...","y":"..."}'></textarea>
+      </div>
+      <div>
+        <label>对方 ECDSA 公钥 (sign_key JWK，验签可选)</label>
+        <textarea id="peerSignKey" placeholder='{"kty":"EC","crv":"P-256","x":"...","y":"..."}'></textarea>
+      </div>
+    </div>
+
+    <hr>
+
+    <div class="card-title">📨 密文数据</div>
+    <div class="row">
+      <div>
+        <label>Ciphertext (Base64)</label>
+        <textarea id="ciphertext" placeholder="从 localStorage chat_messages_* 中 payload.ciphertext 复制"></textarea>
+      </div>
+      <div>
+        <label>IV (Base64)</label>
+        <textarea id="iv" placeholder="从 payload.iv 复制"></textarea>
+      </div>
+    </div>
+    <div style="margin-top:12px;">
+      <label>Signature (Base64，验签可选)</label>
+      <input id="signature" placeholder="从 payload.signature 复制">
+    </div>
+
+    <div class="buttons">
+      <button class="btn-primary" onclick="decryptOne()">🔓 解密单条</button>
+      <button class="btn-secondary" onclick="clearAll()">清空</button>
+    </div>
+    <div id="result"></div>
+  </div>
+
+  <div id="tab-auto" class="card" style="display:none; border-radius: 0 0 12px 12px;">
+    <div class="card-title">⚡ 一键读取并解密</div>
+    <p style="font-size:13px;color:#666;margin-bottom:12px;">
+      自动从 localStorage 读取你的私钥、所有聊天消息，并从 Pinia store 获取好友公钥后批量解密。
+      <br><strong>要求：当前页面已登录 SecureLink。</strong>
+    </p>
+    <div>
+      <label>指定对方 ID（留空则解密所有聊天）</label>
+      <input id="autoPeerId" placeholder="例如: 550e8400-e29b-41d4-a716-446655440000">
+    </div>
+    <div class="buttons">
+      <button class="btn-primary" onclick="autoDecrypt()">🚀 一键解密</button>
+      <button class="btn-secondary" onclick="exportAll()">📥 导出全部消息</button>
+    </div>
+    <div id="autoResult"></div>
+  </div>
+</div>
+
+<script>
+// ======================== Tab 切换 ========================
+function switchTab(tab) {
+  document.querySelectorAll('.tab').forEach((t, i) => {
+    t.classList.toggle('active', (tab === 'manual' && i === 0) || (tab === 'auto' && i === 1));
+  });
+  document.getElementById('tab-manual').style.display = tab === 'manual' ? '' : 'none';
+  document.getElementById('tab-auto').style.display = tab === 'auto' ? '' : 'none';
+}
+
+// ======================== 核心解密函数 ========================
+async function decryptOne() {
+  const resultEl = document.getElementById('result');
+  resultEl.innerHTML = '';
+
+  try {
+    const myPrivJwk = JSON.parse(document.getElementById('myPrivateKey').value.trim());
+    const peerPubJwk = JSON.parse(document.getElementById('peerPublicKey').value.trim());
+    const ciphertextB64 = document.getElementById('ciphertext').value.trim();
+    const ivB64 = document.getElementById('iv').value.trim();
+    const sigB64 = document.getElementById('signature').value.trim();
+    const peerSignJwkStr = document.getElementById('peerSignKey').value.trim();
+
+    if (!ciphertextB64 || !ivB64) throw new Error('请填写密文和 IV');
+
+    // 导入私钥
+    const myPriv = await crypto.subtle.importKey(
+      'jwk', myPrivJwk, { name: 'ECDH', namedCurve: 'P-256' },
+      true, ['deriveKey', 'deriveBits']
+    );
+
+    // 导入对方公钥
+    const peerPub = await crypto.subtle.importKey(
+      'jwk', peerPubJwk, { name: 'ECDH', namedCurve: 'P-256' },
+      true, []
+    );
+
+    // ECDH 派生会话密钥
+    const sessionKey = await crypto.subtle.deriveKey(
+      { name: 'ECDH', public: peerPub }, myPriv,
+      { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']
+    );
+
+    // 解码密文
+    const ct = Uint8Array.from(atob(ciphertextB64), c => c.charCodeAt(0));
+    const iv = Uint8Array.from(atob(ivB64), c => c.charCodeAt(0));
+
+    // AES-256-GCM 解密
+    const decrypted = await crypto.subtle.decrypt(
+      { name: 'AES-GCM', iv, tagLength: 128 }, sessionKey, ct
+    );
+    const plaintext = new TextDecoder().decode(decrypted);
+
+    let html = `<div class="success">✅ 解密成功</div>`;
+    html += `<div class="msg msg-peer"><div class="msg-meta">明文内容</div>${escapeHtml(plaintext)}</div>`;
+
+    // 验签（可选）
+    if (sigB64 && peerSignJwkStr) {
+      try {
+        const peerSignJwk = JSON.parse(peerSignJwkStr);
+        const verifyKey = await crypto.subtle.importKey(
+          'jwk', peerSignJwk, { name: 'ECDSA', namedCurve: 'P-256' },
+          true, ['verify']
+        );
+        const sig = Uint8Array.from(atob(sigB64), c => c.charCodeAt(0));
+        const data = new TextEncoder().encode(plaintext);
+        const valid = await crypto.subtle.verify(
+          { name: 'ECDSA', hash: { name: 'SHA-256' } }, verifyKey, sig, data
+        );
+        html += valid
+          ? `<span class="badge badge-sig">✅ 签名有效</span>`
+          : `<span class="badge badge-nosig">⚠️ 签名无效</span>`;
+      } catch (e) {
+        html += `<span class="badge badge-nosig">⚠️ 验签失败: ${escapeHtml(e.message)}</span>`;
+      }
+    }
+
+    resultEl.innerHTML = html;
+  } catch (e) {
+    document.getElementById('result').innerHTML = `<div class="error">❌ ${escapeHtml(e.message)}</div>`;
+  }
+}
+
+// ======================== 自动读取 localStorage 批量解密 ========================
+async function autoDecrypt() {
+  const resultEl = document.getElementById('autoResult');
+  resultEl.innerHTML = '<div class="success">⏳ 正在解密...</div>';
+
+  try {
+    // 1. 读取私钥
+    const encPrivRaw = localStorage.getItem('enc_private_key');
+    if (!encPrivRaw) throw new Error('localStorage 中无 enc_private_key，请先登录');
+    const myPrivJwk = JSON.parse(encPrivRaw);
+    const myPriv = await crypto.subtle.importKey(
+      'jwk', myPrivJwk, { name: 'ECDH', namedCurve: 'P-256' },
+      true, ['deriveKey', 'deriveBits']
+    );
+
+    // 2. 获取当前用户 ID
+    const user = JSON.parse(localStorage.getItem('user') || '{}');
+    const myId = user.id;
+
+    // 3. 尝试从 Pinia store 获取好友列表
+    let friends = [];
+    try {
+      const appEl = document.querySelector('#app');
+      const vueApp = appEl?.__vue_app__;
+      const pinia = vueApp?.config?.globalProperties?.$pinia;
+      if (pinia?.state?.value?.chat?.friends) {
+        friends = pinia.state.value.chat.friends;
+      }
+    } catch {}
+
+    // 4. 找到所有聊天存储 key
+    const chatKeys = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i);
+      if (key?.startsWith('chat_messages_')) chatKeys.push(key);
+    }
+
+    const targetId = document.getElementById('autoPeerId').value.trim();
+    const filtered = targetId ? chatKeys.filter(k => k.includes(targetId)) : chatKeys;
+
+    if (filtered.length === 0) {
+      resultEl.innerHTML = '<div class="error">❌ 没找到聊天记录</div>';
+      return;
+    }
+
+    let html = '';
+    let totalDecrypted = 0;
+    let totalFailed = 0;
+
+    for (const chatKey of filtered) {
+      const peerId = chatKey.replace('chat_messages_user:', '').replace('chat_messages_group:', '');
+      const messages = JSON.parse(localStorage.getItem(chatKey) || '[]');
+      if (messages.length === 0) continue;
+
+      const friend = friends.find(f => f.id === peerId);
+      if (!friend?.public_key) {
+        html += `<div class="error">⚠️ 跳过 ${peerId.slice(0,8)}... — 未找到公钥（好友列表未加载？）</div>`;
+        continue;
+      }
+
+      // ECDH
+      const peerPub = await crypto.subtle.importKey(
+        'jwk', JSON.parse(friend.public_key),
+        { name: 'ECDH', namedCurve: 'P-256' }, true, []
+      );
+      const sessionKey = await crypto.subtle.deriveKey(
+        { name: 'ECDH', public: peerPub }, myPriv,
+        { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']
+      );
+
+      html += `<div style="margin-top:12px;font-weight:600;color:#1a73e8;">💬 与 ${escapeHtml(friend.username || peerId)} 的对话 (${messages.length} 条)</div>`;
+
+      for (const msg of messages) {
+        const p = msg.payload;
+        if (!p?.ciphertext || !p?.iv) {
+          if (p?.text) {
+            html += `<div class="msg msg-mine"><div class="msg-meta">${formatTime(msg.timestamp)} · 明文</div>${escapeHtml(p.text)}</div>`;
+          }
+          continue;
+        }
+        try {
+          const ct = Uint8Array.from(atob(p.ciphertext), c => c.charCodeAt(0));
+          const iv = Uint8Array.from(atob(p.iv), c => c.charCodeAt(0));
+          const decrypted = await crypto.subtle.decrypt(
+            { name: 'AES-GCM', iv, tagLength: 128 }, sessionKey, ct
+          );
+          const text = new TextDecoder().decode(decrypted);
+          const isMine = msg.sender_id === myId;
+          let sigBadge = '';
+          if (p.signature && friend.sign_key && !isMine) {
+            try {
+              const verifyKey = await crypto.subtle.importKey(
+                'jwk', JSON.parse(friend.sign_key),
+                { name: 'ECDSA', namedCurve: 'P-256' }, true, ['verify']
+              );
+              const sig = Uint8Array.from(atob(p.signature), c => c.charCodeAt(0));
+              const data = new TextEncoder().encode(text);
+              const valid = await crypto.subtle.verify(
+                { name: 'ECDSA', hash: { name: 'SHA-256' } }, verifyKey, sig, data
+              );
+              sigBadge = valid ? ' <span class="badge badge-sig">✓签名</span>' : ' <span class="badge badge-nosig">⚠签名无效</span>';
+            } catch {}
+          }
+          html += `<div class="msg ${isMine ? 'msg-mine' : 'msg-peer'}"><div class="msg-meta">${formatTime(msg.timestamp)} · ${isMine ? '我' : escapeHtml(friend.username)}${sigBadge}</div>${escapeHtml(text)}</div>`;
+          totalDecrypted++;
+        } catch (e) {
+          html += `<div class="error">❌ 解密失败: ${escapeHtml(e.message)}</div>`;
+          totalFailed++;
+        }
+      }
+    }
+
+    html = `<div class="success">✅ 解密 ${totalDecrypted} 条，失败 ${totalFailed} 条</div>` + html;
+    resultEl.innerHTML = html;
+
+    // 保存到全局变量方便导出
+    window.__autoResults = { html, totalDecrypted, totalFailed };
+  } catch (e) {
+    document.getElementById('autoResult').innerHTML = `<div class="error">❌ ${escapeHtml(e.message)}</div>`;
+  }
+}
+
+function exportAll() {
+  const html = window.__autoResults?.html;
+  if (!html) return alert('请先执行一键解密');
+  const blob = new Blob([`<meta charset="UTF-8">${html}`], { type: 'text/html' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = `securelink-decrypted-${Date.now()}.html`;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+function clearAll() {
+  ['myPrivateKey','peerPublicKey','peerSignKey','ciphertext','iv','signature'].forEach(id => {
+    document.getElementById(id).value = '';
+  });
+  document.getElementById('result').innerHTML = '';
+}
+
+function escapeHtml(s) {
+  const div = document.createElement('div');
+  div.textContent = s;
+  return div.innerHTML;
+}
+
+function formatTime(ts) {
+  return new Date(ts).toLocaleString('zh-CN');
+}
+</script>
+</body>
+</html>
